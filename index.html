@@ -1,0 +1,133 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Home Calculators | Timothy Fiorillo, Keller Williams NJ Metro Group</title><style>*{box-sizing:border-box}body{margin:0;background:#fff;color:#111;font:16px/1.45 Jost,"Source Sans 3",system-ui,-apple-system,sans-serif}
+header{background:#111;color:#fff;border-bottom:4px solid #b40c1d;padding:16px}header div,main{max-width:960px;margin:0 auto}
+header strong{display:block;font-size:22px}header span{font-size:14px}main{padding:16px}
+nav{display:flex;flex-wrap:wrap;gap:8px}button{min-height:44px;border:1px solid #111;border-radius:4px;background:#fff;color:#111;font:inherit;padding:7px 14px;cursor:pointer}
+nav button[aria-pressed=true]{background:#b40c1d;border-color:#b40c1d;color:#fff;font-weight:600}
+h1{font-size:26px;margin:18px 0 4px;line-height:1.15}#lead{margin:0 0 16px}
+.grid{display:grid;gap:16px}#in{display:grid;gap:12px;align-content:start;min-width:0}.field{display:grid;gap:4px;font-weight:600}
+.box{display:flex;align-items:center;gap:6px;border:1px solid #999;border-radius:4px;padding:0 10px;font-weight:400}
+input{border:0;width:100%;min-width:0;min-height:44px;font:inherit;background:transparent;outline:0;appearance:textfield}input::-webkit-inner-spin-button{appearance:none}
+.box:focus-within{outline:2px solid #b40c1d}select{border:0;border-left:1px solid #ccc;min-height:44px;font:inherit;background:#fff}
+#reset{justify-self:start}#out{align-self:start;background:#f5f5f5;border-top:4px solid #b40c1d;border-radius:6px;padding:16px;min-width:0}
+.lab{font-weight:600}.amt{font-size:36px;font-weight:700;margin:2px 0 10px;overflow-wrap:anywhere}dl{margin:0}dl div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #ddd;padding:7px 0}dd{margin:0;font-weight:600;text-align:right}
+.note{font-size:13px;color:#444;border-left:3px solid #b40c1d;padding-left:10px;margin:18px 0 0}a{color:#b40c1d}
+@media(min-width:680px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#in{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}#reset{grid-column:1/-1}}
+@media(max-width:679px){.grid.net #out{order:-1}}</style></head><body>
+<header><div><strong>Keller Williams NJ Metro Group</strong><span>Timothy Fiorillo</span></div></header>
+<main><nav aria-label="Calculators"></nav><h1 id="title"></h1><p id="lead"></p><div class="grid" id="grid"><div id="in"></div><section id="out" aria-live="polite"></section></div><p class="note" id="note"></p></main>
+<script>
+function paymentFactor(rate, years) {
+  const months = years * 12, r = rate / 1200;
+  return r === 0 ? 1 / months : r / -Math.expm1(-months * Math.log1p(r));
+}
+function mortgage(v) {
+  if (v.down > v.price) return {error: 'Down payment cannot exceed the home price.'};
+  const loan = v.price - v.down;
+  const principalInterest = loan * paymentFactor(v.rate, v.years);
+  const extras = loan === 0 ? v.extras - v.mortgageInsurance : v.extras;
+  return {payment: principalInterest + extras, loan, principalInterest, extras};
+}
+function affordability(v) {
+  const cap = v.income / 12 * v.share / 100;
+  const housing = Math.max(0, cap - v.debt);
+  const forLoan = Math.max(0, housing - v.extras);
+  if (housing <= v.extras) return {price: null, housing, forLoan};
+  const maxLoan = forLoan / paymentFactor(v.rate, v.years);
+  if (v.downMode === 'percent') {
+    const p = v.downPercent / 100;
+    if (!Number.isFinite(p) || p < 0 || p >= 1) return {error:'Enter a down payment percentage from 0 to 99.99, or choose dollars.'};
+    const price = Math.floor(maxLoan / (1 - p));
+    if (!Number.isFinite(price) || price > 30_000_000) return {error:'These inputs imply a price above this calculator’s $30 million range. Use a lower percentage or enter a dollar amount.'};
+    return {price, housing, forLoan, downDollars: Math.round(price * p)};
+  }
+  return {price: Math.floor(maxLoan + v.down), housing, forLoan};
+}
+// NJ Division of Taxation standard residential schedule. Each bracket is
+// charged per $500 or fractional part thereof, not as a flat percentage.
+const step = 50_000;
+const toCents = amount => Math.round(amount * 100);
+const standardTo350 = [[15_000_000,200],[20_000_000,335],[35_000_000,390]];
+const standardAbove350 = [[15_000_000,290],[20_000_000,425],[55_000_000,480],[85_000_000,530],[100_000_000,580],[Infinity,605]];
+function njTransferFees(amount, rtfMode = 'standard') {
+  const base = toCents(amount);
+  let rtfCents = 0, previous = 0;
+  if (rtfMode === 'flatPlanning') {
+    rtfCents = Math.round(base / 100);
+  } else if (base >= 10_000) {
+    for (const [cap, fee] of (base <= 35_000_000 ? standardTo350 : standardAbove350)) {
+      rtfCents += Math.ceil(Math.max(0, Math.min(base,cap) - previous) / step) * fee;
+      if (base <= cap) break;
+      previous = cap;
+    }
+  }
+  const rateBps = base <= 100_000_000 ? 0 : base <= 200_000_000 ? 100 : base <= 250_000_000 ? 200 : base <= 300_000_000 ? 250 : base <= 350_000_000 ? 300 : 350;
+  const mansionCents = Math.round(base * rateBps / 10_000);
+  return {rtf:rtfCents/100, mansion:mansionCents/100, mansionRate:rateBps/100};
+}
+function netProceeds(v, rtfMode = 'standard') {
+  const taxes = njTransferFees(v.price, rtfMode);
+  const priceCents = toCents(v.price);
+  const brokerageCents = Math.round(priceCents * Math.round(v.brokerageRate * 100) / 10_000);
+  const costsCents = toCents(v.payoff) + brokerageCents + toCents(taxes.rtf) + toCents(taxes.mansion) + toCents(v.credits) + toCents(v.attorney || 0);
+  return {net:(priceCents-costsCents)/100, costs:costsCents/100, brokerage:brokerageCents/100, ...taxes};
+}
+
+
+const F=(key,label,seed,unit,min,max,step,optional)=>({key,label,seed,unit,min,max,step,optional});
+const d=(k,l,s,max=30000000,min=0)=>F(k,l,s,'$',min,max,'1');
+const p=(k,l,s,max=30,min=0)=>F(k,l,s,'%',min,max,'.01');
+const nd=(k,l,s,o)=>({...d(k,l,s,30000000,k==='price'?.01:0),step:'.01',optional:o});
+const years=F('years','Loan term',30,'years',1,50,'1');
+const tools=[
+{id:'net',title:'Home Sale Net Proceeds',button:'Net Proceeds',lead:'Estimate what could be left after you pay off your loan and cover selling costs.',
+ fields:[nd('price','Expected sale price',750000),nd('payoff','Mortgage payoff',410000),{...p('brokerageRate','Brokerage compensation',0,100),optional:true},nd('attorney','Attorney fee',2500),nd('credits','Repairs, concessions and credits',0,true)],
+ note:'This assumes a standard 1–4 unit NJ residential sale, with the sale price equal to the deed consideration and no exemptions or negotiated shift in who pays. Blank optional fields count as $0. The $2,500 attorney fee is a placeholder you can change. Other costs, such as income taxes, are not included. Confirm your numbers with your closing professional. The mansion tax is the NJ Graduated Percent Fee. It starts above $1 million and uses the full deed consideration. See <a target="_top" href="https://nj.gov/treasury/taxation/realty.shtml">NJ’s fees and exemptions</a>.'},
+{id:'afford',title:'Home Affordability',button:'Affordability',lead:'Try a price range based on your income, debts, down payment and estimated monthly housing costs.',
+ fields:[d('income','Gross annual household income',180000,30000000,1),d('debt','Other monthly debt payments',1000,3000000),d('down','Down payment',120000),p('share','Share of gross income for all debt',36,100,1),p('rate','Example annual interest rate',6.5),years,d('extras','Monthly taxes, insurance, HOA and PMI',1300,3000000)],
+ note:'The 36% example is an editable assumption, not a lending rule. Property costs vary with the home and may increase. Closing cash, reserves and living expenses are not modeled. This is not a preapproval. See the <a target="_top" href="https://www.consumerfinance.gov/owning-a-home/prepare/figure-out-how-much-you-want-to-spend/">CFPB\'s home budget guide</a>.'},
+{id:'mortgage',title:'Monthly Mortgage Payment',button:'Mortgage Payment',lead:'Estimate a fixed-rate payment and see how taxes, insurance and HOA dues affect it.',
+ fields:[d('price','Home price',650000,30000000,1),d('down','Down payment',130000),p('rate','Annual Interest Rate',6.5),years,d('tax','Annual property tax',10000,3000000),d('insurance','Annual homeowners insurance',2000,3000000),d('hoa','Monthly HOA dues',0,3000000),d('mortgageInsurance','Monthly mortgage insurance, if any',0,3000000)],
+ note:'This assumes a fixed interest rate and regular monthly payments. Rates, tax and insurance figures are examples, not quotes. Add a separate allowance for maintenance, utilities and closing costs. See the <a target="_top" href="https://www.consumerfinance.gov/owning-a-home/prepare/figure-out-how-much-you-want-to-spend/">CFPB\'s home budget guide</a>.'}];
+const whole=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0});
+const money=n=>whole.format(Math.round(n));
+const exact=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:Number.isInteger(n)?0:2,maximumFractionDigits:2}).format(n);
+const seed=a=>Object.fromEntries([...a.fields.map(f=>[f.key,f.optional?'':String(f.seed)]),['downMode','dollars'],['downPercent',a.id==='mortgage'?'20':'']]);
+const pctField=p('downPercent','Down payment percentage',0,99.99);
+const active=(a,v)=>a.id!=='net'&&v.downMode==='percent'?a.fields.map(f=>f.key==='down'?pctField:f):a.fields;
+function result(c,values){
+ const v={};
+ for(const f of active(c,values)){const raw=values[f.key]??'',n=Number(raw);
+  if(f.optional&&raw.trim()===''){v[f.key]=0;continue}
+  if(raw.trim()===''||!Number.isFinite(n)||n<(f.min??0)||n>(f.max??30000000)||(f.step==='1'&&!Number.isInteger(n))||(f.step==='.01'&&Math.abs(n*100-Math.round(n*100))>0.00001))return{error:`Enter a valid amount for ${f.label.toLowerCase()}.`};
+  v[f.key]=n}
+ if(c.id==='net'){const o=netProceeds(v,'standard');
+  return{amount:exact(o.net),label:'Estimated net proceeds',flag:o.net<0?'At these inputs, costs exceed your sale price.':'',lines:[['Transfer Tax',exact(o.rtf)],['NJ Mansion Tax',exact(o.mansion)],['Expected sale price',exact(v.price)],['Mortgage payoff',exact(v.payoff)],[`Brokerage compensation${v.brokerageRate?` (${v.brokerageRate}%)`:''}`,exact(o.brokerage)],['Attorney fee',exact(v.attorney)],['Repairs, concessions and credits',exact(v.credits)],['Total payoffs and costs',exact(o.costs)]]}}
+ if(c.id==='afford'){const o=affordability({...v,downMode:values.downMode});
+  if('error'in o)return{error:o.error};
+  const lines=[['Monthly housing budget',money(o.housing)],['Available for principal and interest',money(o.forLoan)]];
+  if(o.price===null||(o.price===0&&!v.down))return{amount:'No financed estimate',label:'Estimated purchase price',flag:'These costs leave no room in the selected budget for principal and interest.',lines};
+  if(o.downDollars!==undefined)lines.push([`Down payment (${v.downPercent}% of price)`,money(o.downDollars)]);
+  return{amount:money(o.price),label:'Estimated purchase price',lines}}
+ const down=values.downMode==='percent'?v.price*v.downPercent/100:v.down,tax=v.tax/12,ins=v.insurance/12;
+ const o=mortgage({...v,down,extras:tax+ins+v.hoa+v.mortgageInsurance});
+ if('error'in o)return{error:o.error};
+ return{amount:`${money(o.payment)}/mo`,label:'Estimated monthly payment',lines:[['Down payment',`${money(down)} (${Number((down/v.price*100).toFixed(2))}%)`],['Loan amount',money(o.loan)],['Principal and interest',money(o.principalInterest)],['Monthly property tax',money(tax)],['Monthly homeowners insurance',money(ins)],['HOA and mortgage insurance',money(v.hoa+(o.loan===0?0:v.mortgageInsurance))]]}}
+const state=Object.fromEntries(tools.map(a=>[a.id,seed(a)]));
+let cur=tools.some(t=>'#'+t.id===location.hash)?location.hash.slice(1):'net';
+const $=s=>document.querySelector(s);
+function output(){const t=tools.find(a=>a.id===cur),r=result(t,state[cur]);
+ $('#out').innerHTML='error'in r?`<span class="lab">Check your inputs</span><p>${r.error}</p>`:`<span class="lab">${r.label}</span><p class="amt">${r.amount}</p>${r.flag?`<p>${r.flag}</p>`:''}<dl>${r.lines.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`}
+function render(){const t=tools.find(a=>a.id===cur),v=state[cur];
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===cur));
+ $('#title').textContent=t.title;$('#lead').textContent=t.lead;$('#note').innerHTML=t.note;$('#grid').className='grid '+cur;
+ $('#in').innerHTML=active(t,v).map(f=>{const id=cur+'-'+f.key,isDown=cur!=='net'&&(f.key==='down'||f.key==='downPercent');
+  return`<div class="field"><label for="${id}">${isDown?'Down payment':f.label}${f.optional?' (optional)':''}</label><span class="box">${f.unit==='$'&&!isDown?'<span>$</span>':''}<input id="${id}" data-k="${f.key}" type="number" inputmode="decimal" min="${f.min}" max="${f.max}" step="${f.step}" value="${v[f.key].replace(/"/g,'')}">${isDown?`<select aria-label="Down payment unit"><option value="dollars">$</option><option value="percent"${v.downMode==='percent'?' selected':''}>%</option></select>`:f.unit!=='$'?`<span>${f.unit}</span>`:''}</span></div>`}).join('')+'<button type="button" id="reset">Reset to sample figures</button>';
+ $('#in').querySelectorAll('input').forEach(i=>i.oninput=()=>{v[i.dataset.k]=i.value;output()});
+ const s=$('#in select');if(s)s.onchange=()=>{v.downMode=s.value;render()};
+ $('#reset').onclick=()=>{state[cur]=seed(t);render()};output()}
+$('nav').innerHTML=tools.map(a=>`<button type="button" data-id="${a.id}">${a.button}</button>`).join('');
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{cur=b.dataset.id;render()});
+addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(state[h]){cur=h;render()}});
+render();
+
+</script></body></html>
