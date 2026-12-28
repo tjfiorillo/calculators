@@ -3,6 +3,7 @@ header{background:#111;color:#fff;border-bottom:4px solid #b40c1d;padding:16px}h
 header strong{display:block;font-size:22px}header span{font-size:14px}main{padding:16px}
 nav{display:flex;flex-wrap:wrap;gap:8px}button{min-height:44px;border:1px solid #111;border-radius:4px;background:#fff;color:#111;font:inherit;padding:7px 14px;cursor:pointer}
 nav button[aria-pressed=true]{background:#b40c1d;border-color:#b40c1d;color:#fff;font-weight:600}
+#sell{display:block;width:100%;text-align:left;margin-top:12px;border:2px solid #b40c1d;font-weight:600;padding:10px 14px}#sell[hidden]{display:none}nav:empty{display:none}
 h1{font-size:26px;margin:18px 0 4px;line-height:1.15}#lead{margin:0 0 16px}
 .grid{display:grid;gap:16px}#in{display:grid;gap:12px;align-content:start;min-width:0}.field{display:grid;gap:4px;font-weight:600}
 .box{display:flex;align-items:center;gap:6px;border:1px solid #999;border-radius:4px;padding:0 10px;font-weight:400}
@@ -14,7 +15,7 @@ input{border:0;width:100%;min-width:0;min-height:44px;font:inherit;background:tr
 @media(min-width:680px){.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#in{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}#reset{grid-column:1/-1}}
 @media(max-width:679px){.grid.net #out{order:-1}}</style></head><body>
 <header><div><strong>Keller Williams NJ Metro Group</strong><span>Timothy Fiorillo</span></div></header>
-<main><nav aria-label="Calculators"></nav><h1 id="title"></h1><p id="lead"></p><div class="grid" id="grid"><div id="in"></div><section id="out" aria-live="polite"></section></div><p class="note" id="note"></p></main>
+<main><nav aria-label="Calculators"></nav><button type="button" id="sell" hidden></button><h1 id="title"></h1><p id="lead"></p><div class="grid" id="grid"><div id="in"></div><section id="out" aria-live="polite"></section></div><p class="note" id="note"></p></main>
 <script>
 function paymentFactor(rate, years) {
   const months = years * 12, r = rate / 1200;
@@ -113,21 +114,25 @@ function result(c,values){
  if('error'in o)return{error:o.error};
  return{amount:`${money(o.payment)}/mo`,label:'Estimated monthly payment',lines:[['Down payment',`${money(down)} (${Number((down/v.price*100).toFixed(2))}%)`],['Loan amount',money(o.loan)],['Principal and interest',money(o.principalInterest)],['Monthly property tax',money(tax)],['Monthly homeowners insurance',money(ins)],['HOA and mortgage insurance',money(v.hoa+(o.loan===0?0:v.mortgageInsurance))]]}}
 const state=Object.fromEntries(tools.map(a=>[a.id,seed(a)]));
-let cur=tools.some(t=>'#'+t.id===location.hash)?location.hash.slice(1):'net';
+const seller=location.hash==='#net';
+const order=seller?['net']:['mortgage','afford','net'];
+let cur=order.includes(location.hash.slice(1))?location.hash.slice(1):order[0];
+const sellLine="Have a home to sell? See what you'll take home to put toward your next one.";
 const $=s=>document.querySelector(s);
 function output(){const t=tools.find(a=>a.id===cur),r=result(t,state[cur]);
  $('#out').innerHTML='error'in r?`<span class="lab">Check your inputs</span><p>${r.error}</p>`:`<span class="lab">${r.label}</span><p class="amt">${r.amount}</p>${r.flag?`<p>${r.flag}</p>`:''}<dl>${r.lines.map(([a,b])=>`<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`}
 function render(){const t=tools.find(a=>a.id===cur),v=state[cur];
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.id===cur));
- $('#title').textContent=t.title;$('#lead').textContent=t.lead;$('#note').innerHTML=t.note;$('#grid').className='grid '+cur;
+ $('#title').textContent=t.title;$('#lead').textContent=!seller&&cur==='net'?sellLine:t.lead;$('#sell').hidden=seller||cur==='net';$('#note').innerHTML=t.note;$('#grid').className='grid '+cur;
  $('#in').innerHTML=active(t,v).map(f=>{const id=cur+'-'+f.key,isDown=cur!=='net'&&(f.key==='down'||f.key==='downPercent');
   return`<div class="field"><label for="${id}">${isDown?'Down payment':f.label}${f.optional?' (optional)':''}</label><span class="box">${f.unit==='$'&&!isDown?'<span>$</span>':''}<input id="${id}" data-k="${f.key}" type="number" inputmode="decimal" min="${f.min}" max="${f.max}" step="${f.step}" value="${v[f.key].replace(/"/g,'')}">${isDown?`<select aria-label="Down payment unit"><option value="dollars">$</option><option value="percent"${v.downMode==='percent'?' selected':''}>%</option></select>`:f.unit!=='$'?`<span>${f.unit}</span>`:''}</span></div>`}).join('')+'<button type="button" id="reset">Reset to sample figures</button>';
  $('#in').querySelectorAll('input').forEach(i=>i.oninput=()=>{v[i.dataset.k]=i.value;output()});
  const s=$('#in select');if(s)s.onchange=()=>{v.downMode=s.value;render()};
  $('#reset').onclick=()=>{state[cur]=seed(t);render()};output()}
-$('nav').innerHTML=tools.map(a=>`<button type="button" data-id="${a.id}">${a.button}</button>`).join('');
+$('nav').innerHTML=seller?'':order.map(id=>tools.find(a=>a.id===id)).map(a=>`<button type="button" data-id="${a.id}">${a.button}</button>`).join('');
+$('#sell').textContent=sellLine;$('#sell').onclick=()=>{cur='net';render();$('nav').scrollIntoView()};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{cur=b.dataset.id;render()});
-addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(state[h]){cur=h;render()}});
+addEventListener('hashchange',()=>location.reload());
 render();
 
 </script></body></html>
